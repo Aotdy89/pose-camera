@@ -42,6 +42,12 @@ p{margin:0;text-wrap:balance}.soft{color:var(--soft);font-size:15px}
 .strip::-webkit-scrollbar{display:none}
 .strip button{flex:none;border-radius:10px;background:var(--panel);font-size:14px;padding:4px 12px}
 .strip button[aria-pressed=true]{background:var(--sun);color:#2b1408;font-weight:700}
+#cam .strip{height:68px;align-items:stretch}
+.tabs{display:flex;gap:4px;padding:6px 12px 0;flex:none}
+.tabs button{flex:1;font-size:15px;font-weight:500;color:var(--soft);border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:700;border-color:var(--sun)}
+#comps button{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 6px;white-space:nowrap}
+#comps svg{width:64px;height:48px;border-radius:6px;flex:none}
 #poses button{display:flex;align-items:center;gap:8px;padding:4px 12px 4px 6px}
 #poses canvas{width:36px;height:48px;border-radius:6px;background:var(--tile)}
 .shoot{display:grid;grid-template-columns:1fr 76px 1fr;align-items:center;gap:12px;padding:6px 14px 12px;flex:none}
@@ -80,6 +86,8 @@ progress{width:220px;accent-color:var(--sun)}
   <div class="bar"><button id="back" data-t="close">ปิดกล้อง</button><span class="gap"></span><button id="voice" aria-pressed="false" data-t="voice" hidden>เสียงบอก</button><button id="tips2" data-t="tips">เคล็ดลับ</button><button id="lang2">ລາວ</button></div>
   <div id="stage"><div id="frame"><video id="video" playsinline muted autoplay></video><canvas id="over"></canvas>
     <div id="say"><div id="order" role="status"></div><div id="hint" hidden></div></div><div id="count"></div><div id="flash"></div></div></div>
+  <div class="tabs" role="tablist"><button id="tab_comps" role="tab" aria-controls="comps" data-t="tab_comp">จัดภาพ</button><button id="tab_poses" role="tab" aria-controls="poses" data-t="tab_pose">ท่า</button><button id="tab_styles" role="tab" aria-controls="styles" data-t="tab_style">สี</button></div>
+  <div class="strip" id="comps"></div>
   <div class="strip" id="poses"></div>
   <div class="strip" id="styles"></div>
   <div class="shoot"><button id="auto" aria-pressed="true"></button><button id="shutter" aria-label="ถ่ายรูป"></button>

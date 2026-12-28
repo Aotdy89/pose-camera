@@ -1,8 +1,9 @@
-import{body,compare,order,pick,crop,leading,check,attitude,rise,HEIGHT,find}from'./coach.js';
+import{body,compare,order,pick,crop,leading,check,attitude,rise,HEIGHT,find,arrange,gaze,symmetry,doorway,triangle,slant}from'./coach.js';
 const $=i=>document.getElementById(i),video=$('video'),over=$('over'),ctx=over.getContext('2d');
-let pref={lang:'th',auto:true,style:'natural',face:'environment',pose:'auto'};
+let pref={lang:'th',auto:true,style:'natural',face:'environment',pose:'auto',comp:'auto'};
 try{Object.assign(pref,JSON.parse(localStorage.getItem('posecam')||'{}'))}catch{}
 if(!TEXT[pref.lang])pref.lang='th';if(!STYLES.some(s=>s.id===pref.style))pref.style='natural';if(pref.pose!=='auto'&&!POSES.some(p=>p.id===pref.pose))pref.pose='auto';
+if(pref.comp!=='auto'&&!COMPS.includes(pref.comp))pref.comp='auto';
 const keep=()=>{try{localStorage.setItem('posecam',JSON.stringify(pref))}catch{}};
 const t=k=>TEXT[pref.lang][k]??k;
 let stream=null,running=false,pose=null,flipped=false,autoPose=null,ai=null,aiMode='',aiFail=false,raw=null,gamma=1,shotUrl='',problem='',reason=[],downloads=null;
@@ -32,8 +33,16 @@ function label(c,s,x,y,k){c.font=`700 ${15*k}px "IBM Plex Sans Thai","Noto Sans 
   c.fillStyle='#ffd964';c.beginPath();c.roundRect(x,y-h/2,w,h,h/2);c.fill();c.fillStyle='#2b1408';c.textBaseline='middle';c.fillText(s,x+9*k,y+k)}
 let lines=[],linesAt=0,focusAt=0,focusPt=null,tapAt=-1e9;
 const lg=Object.assign(document.createElement('canvas'),{width:144,height:192}).getContext('2d',{willReadFrequently:true});
-function findLines(b,now){if(now-linesAt<700)return;linesAt=now;lg.save();if(pref.face==='user'){lg.translate(144,0);lg.scale(-1,1)}lg.drawImage(small,0,0,144,192);lg.restore();
-  const next=leading(lg.getImageData(0,0,144,192).data,b);
+// What the scene and the body offer: mirror halves, a doorway, leading lines, a slant, a triangle.
+let comp='thirds',looks=0,votes={},sym=0,door=null,doorSeen=0,shape=null;
+function found(){return{thirds:true,center:true,diagonal:!!slanted()||lines.some(l=>l.seen&&steep(l)),lines:lines.some(l=>l.seen),symm:sym>.55,frame:doorSeen>1,tri:shape?.length===3}[comp]??false}
+const steep=l=>{const a=Math.atan2(Math.abs(l.to[1]-l.from[1]),Math.abs(l.to[0]-l.from[0]));return a>.3&&a<1.25};
+const slanted=()=>shape?.length===2?shape:null;
+function chooseComp(){const v=(k,n=3)=>(votes[k]||0)>=n;return v('frame')?'frame':v('symm')?'symm':v('lines',4)&&lines.some(l=>l.seen)?'lines':'thirds'}
+function findLines(b,now){shape=comp==='tri'?triangle(b):comp==='diagonal'?slant(b):null;if(now-linesAt<(looks<4?250:600))return;linesAt=now;looks++;lg.save();if(pref.face==='user'){lg.translate(144,0);lg.scale(-1,1)}lg.drawImage(small,0,0,144,192);lg.restore();
+  const im=lg.getImageData(0,0,144,192).data,next=leading(im,b),d=doorway(im,b),s=symmetry(im,b);
+  sym=looks<2?s:sym*.5+s*.5;doorSeen=d&&(!door||Math.abs(d.x0-door.x0)+Math.abs(d.x1-door.x1)<.4)?doorSeen+1:d?1:0;door=d;
+  if(d?.y0!=null)votes.frame=(votes.frame||0)+1;if(s>.72)votes.symm=(votes.symm||0)+1;if(next.length)votes.lines=(votes.lines||0)+1;
   // Show a line only when two looks in a row agree, so that it does not jump about.
   for(const n of next){const o=lines.find(l=>l.side===n.side);n.seen=o&&Math.abs(o.from[1]-n.from[1])<.35&&Math.abs(o.to[1]-n.to[1])<.35?o.seen+1:0}lines=next}
 // Ask the camera to focus and meter on the face (or the tapped point), where the phone allows it.
@@ -43,19 +52,30 @@ function focusOn(pt,now){const tr=stream?.getVideoTracks()[0];if(!tr?.getCapabil
     if(cap.focusMode?.includes('continuous'))a.focusMode='continuous';if(cap.exposureMode?.includes('continuous'))a.exposureMode='continuous';
     if(Object.keys(a).length)tr.applyConstraints({advanced:[a]}).catch(()=>{})}catch{}}
 function bracket(p,s,k,col){const u=over.width/3,x=p[0]*u,y=p[1]*u,q=s*.35;ctx.strokeStyle=col;ctx.lineWidth=2.5*k;ctx.lineCap='round';ctx.beginPath();for(const[i,j]of[[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(x+i*s,y+j*(s-q));ctx.lineTo(x+i*s,y+j*s);ctx.lineTo(x+i*(s-q),y+j*s)}ctx.stroke()}
+// Lines of the chosen arrangement; what was really found is drawn in yellow.
+function guide(k,u,W,H,b){const c=ctx,path=(pts,col,w,dash,close)=>{c.strokeStyle=col;c.lineWidth=w*k;c.lineCap=c.lineJoin='round';c.setLineDash(dash?[9*k,8*k]:[]);c.beginPath();for(const q of pts)c.lineTo(q[0]*u,q[1]*u);if(close)c.closePath();c.stroke();c.setLineDash([])};
+  const soft='#ffffffb8',hit='#ffd964',box=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+  if(['thirds','lines','fore','tri'].includes(comp))grid(c,W,H,1.5*k);
+  if(comp==='thirds'){c.fillStyle='#ff6a4d99';for(const x of[1,2])for(const y of[4/3,8/3]){c.beginPath();c.arc(x*u,y*u,6*k,0,7);c.fill()}}
+  if(comp==='center'){path([[1.5,0],[1.5,4]],soft,1.5);path([[0,2],[3,2]],soft,1.5)}
+  if(comp==='symm')path([[1.5,0],[1.5,4]],b&&sym>.55?hit:soft,3);
+  if(comp==='diagonal'){const f=pose&&pose.k[1][0]<pose.k[0][0];path(f?[[0,0],[3,4]]:[[3,0],[0,4]],soft,2);if(b&&slanted())path(shape,hit,5)}
+  if(comp==='frame'){if(b&&door&&doorSeen>1)path(box(door.x0,door.y0??.05,door.x1,3.95),hit,4,false,true);else path(box(.45,.35,2.55,3.95),soft,3,true,true)}
+  if(comp==='tri'&&b&&shape?.length===3)path(shape,hit,4,false,true);
+  if(comp==='fore'&&pose){const l=pose.eye[0]>=1.5,x0=l?.06:2.04;path(box(x0,1.9,x0+.9,3.94),'#63c1f7',3,true,true);label(c,t('near_cam'),(x0+.45)*u,2.12*u,k*.8)}}
 function overlay(b,what){
-  const W=over.width,H=over.height,k=W/390;ctx.clearRect(0,0,W,H);grid(ctx,W,H,1.5*k);
-  if(!pose)return;const u=W/3,ok=what==='ok';
+  const W=over.width,H=over.height,k=W/390;ctx.clearRect(0,0,W,H);const u=W/3,ok=what==='ok';guide(k,u,W,H,b);
+  if(!pose)return;
   outline(ctx,pose,W,H,ok?'#ffd964':'#ffffff',3*k);
   const[tx,ty]=[pose.eye[0]*u,pose.eye[1]*u];
   if(b&&!ok){ctx.setLineDash([6*k,6*k]);ctx.strokeStyle='#63c1f7';ctx.lineWidth=2.5*k;ctx.beginPath();ctx.moveTo(b.eye[0]*u,b.eye[1]*u);ctx.lineTo(tx,ty);ctx.stroke();ctx.setLineDash([]);
     ctx.fillStyle='#63c1f7';ctx.beginPath();ctx.arc(b.eye[0]*u,b.eye[1]*u,7*k,0,7);ctx.fill()}
   ctx.fillStyle=ok?'#ffd964':'#ff6a4d';ctx.beginPath();ctx.arc(tx,ty,11*k,0,7);ctx.fill();
   if(b){const r=Math.hypot(b.eye[0]-(b.s[0][0]+b.s[1][0])/2,b.eye[1]-b.s[0][1])*u;bracket(performance.now()-tapAt<2500?focusPt:[b.eye[0],b.eye[1]+.02],Math.max(18*k,r*.62),k,'#ffd964');
-    let named=false;for(const l of lines)if(l.seen){const[x1,y1]=l.from,[x2,y2]=l.to;ctx.strokeStyle='#63c1f7';ctx.lineWidth=4*k;ctx.lineCap=ctx.lineJoin='round';const a=Math.atan2(y2-y1,x2-x1),e=[x2*u,y2*u];
+    let named=false;if(comp==='lines'||comp==='diagonal')for(const l of lines)if(l.seen){const[x1,y1]=l.from,[x2,y2]=l.to;ctx.strokeStyle='#63c1f7';ctx.lineWidth=4*k;ctx.lineCap=ctx.lineJoin='round';const a=Math.atan2(y2-y1,x2-x1),e=[x2*u,y2*u];
       ctx.beginPath();ctx.moveTo(x1*u,y1*u);ctx.lineTo(...e);for(const d of[2.6,-2.6]){ctx.moveTo(...e);ctx.lineTo(e[0]+Math.cos(a+d)*15*k,e[1]+Math.sin(a+d)*15*k)}ctx.stroke();
-      if(!named){label(ctx,t('t4'),(x1+x2)/2*u,(y1+y2)/2*u,k);named=true}}}
-  if(pose.eye[0]!==1.5&&(!b||ok||what==='near'||what==='far'))label(ctx,t('space'),(pose.eye[0]<1.5?2.45:.55)*u,H*.36,k);
+      if(!named){label(ctx,t('k_lines'),(x1+x2)/2*u,(y1+y2)/2*u,k);named=true}}}
+  if(pose.eye[0]!==1.5&&comp!=='fore'&&(!b||ok||what==='near'||what==='far'))label(ctx,t('space'),(pose.eye[0]<1.5?2.45:.55)*u,H*.36,k);
   // The arrow shows which way to turn the camera, or which way to move in a selfie.
   const front=pref.face==='user',a={left:Math.PI,right:0,up:-Math.PI/2,down:Math.PI/2,raise:-Math.PI/2,lower:Math.PI/2}[what];
   if(tilt?.roll!=null){const bad=/^roll/.test(what),w=(bad?95:42)*k,y=H*(bad?.52:.955);ctx.save();ctx.translate(W/2,y);ctx.lineCap='round';ctx.lineWidth=(bad?5:3)*k;
@@ -119,7 +139,7 @@ async function start(){
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:pref.face},width:{ideal:2560},height:{ideal:1920}}})}
   catch(e){fail(e.name==='NotFoundError'||e.name==='OverconstrainedError'?'nocam':'denied');return}
   video.srcObject=stream;video.classList.toggle('mirror',pref.face==='user');fail('');show('cam');await video.play().catch(()=>{});
-  resetPose();size();if(!ai&&!aiFail)await busy(t('load'),loadAI);
+  resetPose();thumbs();size();if(!ai&&!aiFail)await busy(t('load'),loadAI);
   if(!stream)return;running=true;last=0;requestAnimationFrame(loop)}
 function fail(k){problem=k;$('problem').hidden=!k;$('problem').textContent=k?t(k==='denied'&&!window.claude?'blocked':k):'';if(k)show('start')}
 function size(){const r=$('frame').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);over.width=Math.round(r.width*d);over.height=Math.round(r.height*d);overlay(null,'')}
@@ -139,6 +159,9 @@ function loop(now){if(!running)return;requestAnimationFrame(loop);
   try{res=ai.detectForVideo(small,now);errors=0}catch(e){if(++errors===2){running=false;loadAI.cpu().then(()=>{running=true;requestAnimationFrame(loop)}).catch(()=>{ai=null;aiFail=true;running=true;requestAnimationFrame(loop)})}return}
   gapMs=Math.max(70,Math.min(400,(performance.now()-t0)*1.8));
   const lm=res.landmarks?.[0],b=lm&&body(lm,pref.face==='user');step(b&&b.seen?b:null,now)}
+let comp0='',byHand=false,wrongSide=0,turnedAt=0,compWait=0;
+const placed=()=>POSES.map(p=>arrange(p,comp));
+function newScene(){looks=0;votes={};sym=doorSeen=compWait=0;door=shape=null;comp0=pref.comp==='auto'?'':pref.comp;comp=comp0||'thirds'}
 let rolled=false,highBad=false,highFor=0,highSkip=false,poseGood=0,poseBad='',shooting=false,stepAt=0;
 // Phone angle: level first, then height. '' when fine or when there is no sensor.
 function angle(b,now,framed){if(!tilt||now-tiltAt>1500){tilt=null;return''}
@@ -148,13 +171,17 @@ function angle(b,now,framed){if(!tilt||now-tiltAt>1500){tilt=null;return''}
   if(!highBad)return'';highFor+=Math.min(500,now-stepAt);if(highFor>9000)highSkip=true; // the estimate can be wrong: do not insist
   return d>0?'raise':'lower'}
 function step(b,now){
-  if(!b){lost++;if(lost>4){smooth=null;hold=aligned=0;wasOk=false;$('count').textContent='';if(lost>25)autoPose=null;lines=[];say('noone','c_'+pose.id);overlay(null,'')}return}
-  lost=0;if(pref.pose==='auto'&&!autoPose){autoPose=pick(b,POSES,flipPose);setPose()}
+  if(!b){lost++;if(lost>4){smooth=null;hold=aligned=0;wasOk=false;$('count').textContent='';if(lost>25){autoPose=null;newScene()}lines=[];doorSeen=0;say('noone','c_'+pose.id);overlay(null,'')}return}
+  lost=0;findLines(b,now);
+  if(!comp0){if(looks<5){say('look','');overlay(null,'');return}comp0=comp=chooseComp();setPose();thumbs()} // the app looks at the scene first, then chooses
+  if(pref.pose==='auto'&&!autoPose){autoPose=pick(b,placed(),flipPose);setPose()}
+  // Leave the empty side where the person looks, unless the user turned the pose by hand.
+  const g=gaze(b);if(!byHand&&g&&(pose.eye[0]-1.5)*g>.2){wrongSide||=now;if(now-wrongSide>1500&&now-turnedAt>5000){turnedAt=now;wrongSide=0;flipped=!flipped;setPose()}}else wrongSide=0;
   const c=compare(b,pose);if(smooth&&smooth.id===pose){for(const k of['dx','dy','zoom','pose'])smooth[k]+=(c[k]-smooth[k])*.45}else smooth={...c,id:pose};
-  let what=order(smooth,wasOk?1.4:1);const framed=what==='ok',ang=angle(b,now,framed);stepAt=now;if(ang)what=ang;wasOk=framed&&!ang;state=what;
-  findLines(b,now);if(now-tapAt>2500)focusOn(b.eye,now);
+  let what=order(smooth,wasOk?1.4:1);const framed=what==='ok',ang=angle(b,now,framed),gap=Math.min(500,now-stepAt);stepAt=now;if(ang)what=ang;wasOk=framed&&!ang;state=what;
+  if(now-tapAt>2500)focusOn(b.eye,now);
   const face=light(b),lit=face<.24?'dark':face>.93?'hot':'';
-  if(!wasOk){hold=aligned=0;if(framed)wasOk=true;poseGood=0;anchor=null;$('count').textContent='';say(what,lit||'c_'+pose.id);overlay(b,what);return}
+  if(!wasOk){hold=aligned=0;if(framed)wasOk=true;poseGood=0;anchor=null;$('count').textContent='';say(what,lit||(now%7000<3500?'n_'+comp:'c_'+pose.id));overlay(b,what);return}
   if(!aligned){aligned=now;try{navigator.vibrate?.(30)}catch{}}
   if(anchor&&Math.hypot(anchor[0]-b.eye[0],anchor[1]-b.eye[1])>.13){anchor=null;hold=0;$('count').textContent=''}
   anchor??=b.eye;
@@ -162,8 +189,11 @@ function step(b,now){
   const miss=check(b,pose);if(miss){poseBad=miss;poseGood=Math.max(-2,poseGood-1)}else poseGood=Math.min(4,poseGood+1);
   const ready=poseGood>=2;
   // In "choose for me", change to a pose the person is already doing instead of insisting.
-  if(!ready&&pref.pose==='auto'&&now-aligned>3000){const fits=POSES.filter(p=>!check(b,p));if(fits.length){autoPose=pick(b,fits,flipPose);flipped=false;setPose();return}}
+  if(!ready&&pref.pose==='auto'&&now-aligned>3000){const fits=placed().filter(p=>!check(b,p));if(fits.length){autoPose=pick(b,fits,flipPose);flipped=false;setPose();return}}
+  if(!ready&&!miss){hold=0;$('count').textContent='';say('still',lit);overlay(b,what);return}
   if(!ready){hold=0;$('count').textContent='';say(pref.auto&&now-aligned<7000?'fix':'fixpress','pose');overlay(b,'pose');return}
+  // Give the user a few seconds to use the scene, then shoot anyway: these signs can be missed.
+  if(pref.auto&&!found()&&compWait<(comp==='fore'?4000:pref.comp==='auto'?2500:7000)){compWait+=gap;hold=0;$('count').textContent='';say('fixcomp','n_'+comp);overlay(b,what);return}
   say(pref.auto?'still':'press',lit);
   if(pref.auto&&ready){hold||=now;const left=1800-(now-hold);$('count').textContent=left>0?Math.ceil(left/600):'';if(left<=0){overlay(b,what);take(true);return}}
   overlay(b,what)}
@@ -207,7 +237,7 @@ async function take(auto){
     say('snap','');overlay(null,'');const ph=await sensorPhoto();if(stream!==mine)return; // closed while waiting
     let src=frame,r={x:0,y:0,w:frame.width,h:frame.height};if(ph&&ph.width*ph.height>w*h){const m=matchPhoto(ph,frame);if(m&&m.w>w){src=ph;r=m}}
     raw=canvas(r.w,r.h);const g=raw.getContext('2d');if(front){g.translate(raw.width,0);g.scale(-1,1)}g.drawImage(src,r.x,r.y,r.w,r.h,0,0,raw.width,raw.height);ph?.close();
-    gamma=toneFor(f??mean(sg.getImageData(0,0,288,384).data));reason=[good?'r1':'r0'];if(gamma!==1)reason.push('r2');
+    gamma=toneFor(f??mean(sg.getImageData(0,0,288,384).data));reason=[good?'r1':'r0'];if(good&&found()&&t('g_'+comp)!=='g_'+comp)reason.push('g_'+comp);if(gamma!==1)reason.push('r2');
     stop();from='cam';finish()}
   finally{shooting=false}}
 let from='cam';
@@ -245,28 +275,41 @@ async function fromFile(file){
   from='file';finish()}
 
 /* ---------- controls ---------- */
-function setPose(){const p=pref.pose==='auto'?(autoPose??POSES[0]):POSES.find(x=>x.id===pref.pose);pose=flipped?flipPose(p):p;smooth=null;hold=aligned=0;wasOk=false;$('count').textContent=''}
-function resetPose(){highSkip=highBad=false;highFor=poseGood=0;lines=[];focusPt=null;focusAt=-1e9;autoPose=null;flipped=false;lost=0;shown='';setPose()}
+function setPose(){const p=pref.pose==='auto'?(autoPose??POSES[0]):POSES.find(x=>x.id===pref.pose);const q=arrange(p,comp);pose=flipped?flipPose(q):q;smooth=null;hold=aligned=0;wasOk=false;$('count').textContent=''}
+function resetPose(){newScene();byHand=false;wrongSide=0;highSkip=highBad=false;highFor=poseGood=0;lines=[];focusPt=null;focusAt=-1e9;autoPose=null;flipped=false;lost=0;shown='';setPose()}
 function thumbs(){const box=$('poses');box.replaceChildren();for(const p of[{id:'auto'},...POSES]){const b=document.createElement('button');b.setAttribute('aria-pressed',pref.pose===p.id);
     if(p.eye){const c=document.createElement('canvas');c.width=72;c.height=96;const g=c.getContext('2d');g.fillStyle=g.strokeStyle='#fff6ef';limbs(g,p,24,0);b.append(c)}
     else b.style.paddingLeft='12px';
-    b.append(t('p_'+p.id));b.onclick=()=>{pref.pose=p.id;keep();resetPose();thumbs();overlay(null,'')};box.append(b)}}
+    b.append(t('p_'+p.id));b.onclick=()=>{pref.pose=p.id;keep();resetPose();thumbs();overlay(null,'')};box.append(b)}
+  const cb=$('comps');cb.replaceChildren();for(const id of['auto',...COMPS]){const b=document.createElement('button');b.setAttribute('aria-pressed',pref.comp===id);b.innerHTML=id==='auto'?'':picture(id);if(id==='auto')b.style.paddingLeft='12px';
+    b.append(id==='auto'&&pref.comp==='auto'&&comp0&&running?`${t('k_auto')}: ${t('k_'+comp0)}`:t('k_'+id));b.onclick=()=>{pref.comp=id;keep();resetPose();thumbs();overlay(null,'')};cb.append(b)}
+  const on=cb.querySelector('[aria-pressed=true]');if(on)cb.scrollLeft=on.offsetLeft-cb.offsetLeft-12}
 function chips(){for(const id of['styles','styles2']){const box=$(id);box.replaceChildren();for(const s of STYLES){const b=document.createElement('button');b.textContent=t('s_'+s.id);b.setAttribute('aria-pressed',pref.style===s.id);
     b.onclick=()=>{pref.style=s.id;keep();chips();if(!$('done').hidden)finish()};box.append(b)}}
   video.style.filter=STYLES.find(s=>s.id===pref.style).f.map(([n,v])=>`${n}(${v})`).join(' ')||'none'}
 const fig=(x,y)=>`<circle cx="${x}" cy="${y}" r="9" fill="#3a1a14"/><path d="M${x-13} ${y+44}v-20q0-12 13-12t13 12v20z" fill="#ff9db0"/>`,rule='<path d="M40 0v90M80 0v90M0 30h120M0 60h120" stroke="#fff" stroke-opacity=".7"/>';
-const TIPS=[`<rect width="120" height="90" fill="#c2553a"/>${fig(40,34)}${rule}<circle cx="40" cy="30" r="5" fill="#ff6a4d" stroke="#fff"/>`,
- `<rect width="120" height="90" fill="#63c1f7"/><path d="M0 74h120v16H0z" fill="#f2e2cf"/>${fig(86,40)}<path d="M66 40H22m9-8-9 8 9 8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>`,
- `<rect width="120" height="90" fill="#8d3424"/><path d="M0 0h50l46 90H0z" fill="#f08a55"/><circle cx="16" cy="16" r="9" fill="#ffd964"/>${fig(58,40)}`,
- `<rect width="120" height="90" fill="#63c1f7"/><path d="M0 44h120v46H0z" fill="#9c4a34"/><path d="M8 90 56 44h10l46 46z" fill="#f2e2cf"/><path d="M60 88v-8m0-6v-6" stroke="#9c4a34" stroke-width="3"/><g transform="translate(30.500 14) scale(.5)">${fig(60,28)}</g>`];
-function words(){document.documentElement.lang=pref.lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));for(const i of['lang1','lang2'])$(i).textContent=pref.lang==='th'?'ລາວ':'ไทย';
-  $('auto').textContent=t(pref.auto?'autoOn':'autoOff');$('auto').setAttribute('aria-pressed',pref.auto);$('tiplist').innerHTML=TIPS.map((s,i)=>`<div><svg viewBox="0 0 120 90" aria-hidden="true">${s}</svg><b>${t('t'+(i+1))}</b><span>${t('t'+(i+1)+'b')}</span></div>`).join('');
+const hill='<path d="M0 74h120v16H0z" fill="#f2e2cf"/>',yellow='fill="none" stroke="#ffd964" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"';
+const ART={thirds:`<rect width="120" height="90" fill="#c2553a"/>${fig(40,34)}${rule}<circle cx="40" cy="30" r="5" fill="#ff6a4d" stroke="#fff"/>`,
+ lines:`<rect width="120" height="90" fill="#63c1f7"/><path d="M0 44h120v46H0z" fill="#9c4a34"/><path d="M8 90 56 44h10l46 46z" fill="#f2e2cf"/><path d="M60 88v-8m0-6v-6" stroke="#9c4a34" stroke-width="3"/><g transform="translate(30.500 14) scale(.5)">${fig(60,28)}</g>`,
+ space:`<rect width="120" height="90" fill="#63c1f7"/><path d="M0 74h120v16H0z" fill="#f2e2cf"/>${fig(86,40)}<path d="M66 40H22m9-8-9 8 9 8" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>`,
+ light:`<rect width="120" height="90" fill="#8d3424"/><path d="M0 0h50l46 90H0z" fill="#f08a55"/><circle cx="16" cy="16" r="9" fill="#ffd964"/>${fig(58,40)}`,
+ center:`<rect width="120" height="90" fill="#63c1f7"/>${hill}${fig(60,38)}<path d="M60 0v90M0 45h120" stroke="#fff" stroke-opacity=".7"/><path d="M38 20h44v68H38z" ${yellow}/>`,
+ diagonal:`<rect width="120" height="90" fill="#63c1f7"/><path d="M0 90 120 18v72z" fill="#c2553a"/><g transform="rotate(-14 60 50)">${fig(60,26)}</g><path d="M4 86 116 19" ${yellow}/>`,
+ fore:`<rect width="120" height="90" fill="#f08a55"/>${fig(80,34)}<g fill="#2f7a4d"><ellipse cx="10" cy="62" rx="26" ry="13" transform="rotate(-50 10 62)"/><ellipse cx="30" cy="78" rx="26" ry="12" transform="rotate(-20 30 78)"/><ellipse cx="4" cy="36" rx="20" ry="10" transform="rotate(-70 4 36)"/></g>`,
+ symm:`<rect width="120" height="90" fill="#8d3424"/><path d="M0 0 44 26v44L0 90zM120 0 76 26v44l44 20z" fill="#d9693f"/><path d="M14 18v58M28 24v48M106 18v58M92 24v48" stroke="#8d3424" stroke-width="4"/>${fig(60,40)}<path d="M60 0v90" ${yellow} stroke-dasharray="5 6"/>`,
+ frame:`<rect width="120" height="90" fill="#8d3424"/><path d="M36 10h48v80H36z" fill="#63c1f7"/>${fig(60,44)}<path d="M36 90V10h48v80" ${yellow}/>`,
+ tri:`<rect width="120" height="90" fill="#c2553a"/><circle cx="60" cy="18" r="9" fill="#3a1a14"/><path d="M60 32v24M60 36 40 46l16 10M60 36l20 10-16 10" stroke="#ff9db0" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 58 40 86M62 58l18 28" stroke="#3f6f9e" stroke-width="10" stroke-linecap="round"/><path d="M60 8 96 87H24z" ${yellow}/>`};
+const picture=id=>`<svg viewBox="0 0 120 90" aria-hidden="true">${ART[id]}</svg>`;
+function words(){document.documentElement.lang=pref.lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));const tabs=['comps','poses','styles'];function tab(id){for(const x of tabs){$(x).hidden=x!==id;$('tab_'+x).setAttribute('aria-selected',x===id)}if(id==='comps')thumbs()}
+for(const x of tabs)$('tab_'+x).onclick=()=>tab(x);tab('comps');
+for(const i of['lang1','lang2'])$(i).textContent=pref.lang==='th'?'ລາວ':'ไทย';
+  $('auto').textContent=t(pref.auto?'autoOn':'autoOff');$('auto').setAttribute('aria-pressed',pref.auto);$('tiplist').innerHTML=[...COMPS.map(c=>[c,'k_'+c,'n_'+c]),['space','t2','t2b'],['light','t3','t3b']].map(([c,h,n])=>`<div>${picture(c)}<b>${t(h)}</b><span>${t(n)}</span></div>`).join('');
   if(problem)fail(problem);if(!$('done').hidden)$('good').textContent=goodText();shown='';thumbs();chips();voices()}
 for(const i of['lang1','lang2'])$(i).onclick=()=>{pref.lang=pref.lang==='th'?'lo':'th';keep();words()};
-for(const i of['tips1','tips2'])$(i).onclick=()=>$('tipbox').showModal();$('tipclose').onclick=()=>$('tipbox').close();
+for(const i of['tips1','tips2'])$(i).onclick=()=>{$('tipbox').showModal();$('tipbox').scrollTop=0};$('tipclose').onclick=()=>$('tipbox').close();
 $('open').onclick=start;$('back').onclick=()=>{stop();show('start')};
 $('auto').onclick=()=>{pref.auto=!pref.auto;keep();hold=0;$('count').textContent='';words()};
-$('flip').onclick=()=>{flipped=!flipped;setPose();overlay(null,'')};
+$('flip').onclick=()=>{byHand=true;flipped=!flipped;setPose();overlay(null,'')};
 $('swap').onclick=()=>{pref.face=pref.face==='user'?'environment':'user';keep();start()};
 $('voice').onclick=()=>{voiceOn=!voiceOn;voices();if(voiceOn){spoke=0;speak($('order').textContent)}};
 $('frame').onclick=e=>{const r=$('frame').getBoundingClientRect(),now=performance.now();focusAt=-1e9;const pt=[(e.clientX-r.left)/r.width*3,(e.clientY-r.top)/r.height*4];focusPt=null;focusOn(pt,now);focusPt=pt;tapAt=now};

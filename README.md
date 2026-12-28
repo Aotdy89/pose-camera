@@ -4,7 +4,7 @@
 
 - `index.html`, `app.js` หน้าจอและกล้อง
 - `coach.js` การคำนวณจัดภาพ มุมกล้อง และท่า
-- `poses.js` ท่า สี และข้อความไทย/ลาว
+- `poses.js` ท่า การจัดภาพ 8 แบบ สี และข้อความไทย/ลาว
 - `lib/` ตัวจับท่าทาง MediaPipe Tasks Vision ของ Google (Apache License 2.0)
 
 เป็นไฟล์เว็บธรรมดา ไม่ต้อง build เปิดผ่าน https ได้เลย
