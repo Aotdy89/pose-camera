@@ -2,7 +2,7 @@ import{body,compare,order,pick,crop,leading,check,attitude,rise,HEIGHT,find,arra
 const $=i=>document.getElementById(i),video=$('video'),over=$('over'),ctx=over.getContext('2d');
 let pref={lang:'th',auto:true,style:'natural',face:'environment',pose:'auto',comp:'auto',mode:'auto',view:'auto',pair:'auto',crowd:'auto'};
 try{Object.assign(pref,JSON.parse(localStorage.getItem('posecam')||'{}'))}catch{}
-if(!TEXT[pref.lang])pref.lang='th';if(!STYLES.some(s=>s.id===pref.style))pref.style='natural';if(pref.pose!=='auto'&&!POSES.some(p=>p.id===pref.pose))pref.pose='auto';
+if(!TEXT[pref.lang])pref.lang='th';{let old=null;try{old=localStorage.getItem('posecam')}catch{}const ask=new URLSearchParams(location.search).get('lang'),own=(navigator.language||'').slice(0,2);if(TEXT[ask])pref.lang=ask;else if(!old&&TEXT[own])pref.lang=own}if(!STYLES.some(s=>s.id===pref.style))pref.style='natural';if(pref.pose!=='auto'&&!POSES.some(p=>p.id===pref.pose))pref.pose='auto';
 if(pref.comp!=='auto'&&!COMPS.includes(pref.comp))pref.comp='auto';
 if(!['auto','view','people'].includes(pref.mode))pref.mode='auto';if(pref.view!=='auto'&&!VIEWS.includes(pref.view))pref.view='auto';for(const k of['pair','crowd'])if(pref[k]!=='auto'&&!GROUPS[k].includes(pref[k]))pref[k]='auto';
 const keep=()=>{try{localStorage.setItem('posecam',JSON.stringify(pref))}catch{}};
@@ -188,7 +188,7 @@ async function start(){
   video.srcObject=stream;video.classList.toggle('mirror',pref.face==='user');fail('');show('cam');await video.play().catch(()=>{});
   if(pref.mode==='view')kind='view';else if(pref.mode==='people'||pref.face==='user')kind='solo';else kind='view';cam={};ev=0;evAt=0;boost=1;pct=0;look();rate(null,null);count=raw0=0;tracks=[];seeAt=personAt=-1e9;resetPose();modes();tabs();thumbs();size();if(pref.mode!=='view'&&!ai&&!aiFail)await busy(t('load'),loadAI);
   if(!stream)return;running=true;last=0;requestAnimationFrame(loop)}
-function fail(k){problem=k;$('problem').hidden=!k;$('problem').textContent=k?t(k==='denied'&&!window.claude?'blocked':k):'';if(k)show('start')}
+function fail(k){problem=k;$('problem').hidden=!k;$('problem').textContent=k?t(k==='denied'&&!window.claude?/FBAN|FBAV|Instagram|Line\/|TikTok|musical_ly|BytedanceWebview|MicroMessenger|; wv\)/i.test(navigator.userAgent)?'inapp':'blocked':k):'';if(k)show('start')}
 function size(){const r=$('frame').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);over.width=Math.round(r.width*d);over.height=Math.round(r.height*d);clear()}
 const small=document.createElement('canvas');small.width=288;small.height=384;const sg=small.getContext('2d',{willReadFrequently:true});
 function box(w,h){const cw=Math.min(w,h*.75),ch=cw/.75;return[(w-cw)/2,(h-ch)/2,cw,ch]}
@@ -468,14 +468,22 @@ const picture=id=>`<svg viewBox="0 0 120 90" aria-hidden="true">${ART[id]}</svg>
 const TABS=['comps','poses','styles'];let tabOn='comps';
 // A view has no pose tab and nothing to flip.
 function tabs(){const v=kind==='view';$('tab_poses').hidden=v;$('flip').hidden=kind!=='solo';const on=v&&tabOn==='poses'?'comps':tabOn;for(const x of TABS){$(x).hidden=x!==on;$('tab_'+x).setAttribute('aria-selected',x===on)}}
-function words(){document.documentElement.lang=pref.lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));for(const i of['lang1','lang2'])$(i).textContent=pref.lang==='th'?'ລາວ':'ไทย';
+// Feedback for the demo: nothing is sent from here, the phone's own share sheet (or a copied text) carries it.
+const fb={};function fbDraw(){const box=$('fbq');box.replaceChildren();for(const q of['f1','f2','f3']){const d=document.createElement('div'),s=document.createElement('span');s.textContent=t(q);d.append(s);for(const v of['yes','no']){const b=document.createElement('button');b.textContent=t(v);b.setAttribute('aria-pressed',fb[q]===v);b.setAttribute('aria-label',t(q)+' '+t(v));b.onclick=()=>{fb[q]=v;fbDraw()};d.append(b)}box.append(d)}}
+$('fb1').onclick=()=>{$('fbmsg').hidden=true;$('fbbox').showModal()};$('fbclose').onclick=()=>$('fbbox').close();
+$('fbsend').onclick=async()=>{const ua=navigator.userAgent,phone=[/Android [\d.]+|iPhone OS [\d_]+/.exec(ua)?.[0],/(Chrome|Version)\/\d+/.exec(ua)?.[0]].filter(Boolean).join(', ');
+  const text=[t('title')+' (demo)',...['f1','f2','f3'].filter(q=>fb[q]).map(q=>t(q)+': '+t(fb[q])),$('fbnote').value.trim(),phone].filter(Boolean).join('\n'),m=$('fbmsg');
+  if(navigator.share)try{await navigator.share({text});$('fbbox').close();return}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(text);m.textContent=t('copied')}catch{m.textContent=t('nocopy')+'\n\n'+text}m.hidden=false};
+function words(){document.documentElement.lang=pref.lang;document.querySelectorAll('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));document.title=t('title');for(const i of['lang1','lang2']){const s=$(i);if(!s.options.length)for(const l in LANGS)s.add(new Option(LANGS[l],l));s.value=pref.lang;s.setAttribute('aria-label',t('a_lang'))}
+  $('hero').setAttribute('aria-label',t('a_hero'));$('shutter').setAttribute('aria-label',t('a_shutter'));$('shot').alt=t('a_shot');
   $('auto').textContent=t(pref.auto?'autoOn':'autoOff');$('auto').setAttribute('aria-pressed',pref.auto);$('tiplist').innerHTML=[['t_view'],...VIEWS.map(c=>[c,'k_'+c,'n_'+c]),['t_people'],...COMPS.map(c=>[c,'k_'+c,'n_'+c]),['space','t2','t2b'],['light','t3','t3b']].map(([c,h,n])=>!h?`<h3>${t(c)}</h3>`:`<div>${picture(c)}<b>${t(h)}</b><span>${t(n)}</span></div>`).join('');
-  if(problem)fail(problem);if(!$('done').hidden)$('good').textContent=goodText();shown='';modes();thumbs();chips();voices()}
+  fbDraw();if(problem)fail(problem);if(!$('done').hidden)$('good').textContent=goodText();shown='';modes();thumbs();chips();voices()}
 for(const x of TABS)$('tab_'+x).onclick=()=>{tabOn=x;tabs();if(x==='comps')thumbs()};
 for(const m of['auto','view','people'])$('mode_'+m).onclick=async()=>{if(pref.mode===m)return;pref.mode=m;keep();if(m==='view'&&pref.face==='user'){pref.face='environment';start();return}
   noCount();raw0=0;rawAt=performance.now();kind=m==='people'?'solo':m==='view'?'view':kind;if(m!=='auto')count=0;resetPose();modes();tabs();thumbs();clear();
   if(m!=='view'&&!ai&&!aiFail&&stream){running=false;const mine=stream;await busy(t('load'),loadAI);if(stream===mine&&!running){running=true;requestAnimationFrame(loop)}}};
-for(const i of['lang1','lang2'])$(i).onclick=()=>{pref.lang=pref.lang==='th'?'lo':'th';keep();words()};
+for(const i of['lang1','lang2'])$(i).onchange=()=>{pref.lang=$(i).value;keep();words()};
 for(const i of['tips1','tips2'])$(i).onclick=()=>{$('tipbox').showModal();$('tipbox').scrollTop=0};$('tipclose').onclick=()=>$('tipbox').close();
 $('open').onclick=start;$('back').onclick=()=>{stop();show('start')};
 $('auto').onclick=()=>{pref.auto=!pref.auto;keep();hold=0;$('count').textContent='';words()};
