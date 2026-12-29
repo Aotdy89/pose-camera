@@ -1,4 +1,4 @@
-import{body,compare,order,pick,crop,leading,check,attitude,rise,HEIGHT,find,arrange,gaze,symmetry,doorway,triangle,slant,group,compareGroup,checkGroup,pickGroup,headShape,cropGroup,scene,aim}from'./coach.js';
+import{body,compare,order,pick,crop,leading,check,attitude,rise,HEIGHT,find,arrange,gaze,symmetry,doorway,triangle,slant,group,compareGroup,checkGroup,pickGroup,headShape,cropGroup,scene,aim,score,near1,head}from'./coach.js';
 const $=i=>document.getElementById(i),video=$('video'),over=$('over'),ctx=over.getContext('2d');
 let pref={lang:'th',auto:true,style:'natural',face:'environment',pose:'auto',comp:'auto',mode:'auto',view:'auto',pair:'auto',crowd:'auto'};
 try{Object.assign(pref,JSON.parse(localStorage.getItem('posecam')||'{}'))}catch{}
@@ -50,11 +50,39 @@ function findLines(b,now,bs){const first=f=>{for(const x of bs??[b]){const r=f(x
   // Show a line only when two looks in a row agree, so that it does not jump about.
   for(const n of next){const o=lines.find(l=>l.side===n.side);n.seen=o&&Math.abs(o.from[1]-n.from[1])<.35&&Math.abs(o.to[1]-n.to[1])<.35?o.seen+1:0}lines=next}
 // Ask the camera to focus and meter on the face (or the tapped point), where the phone allows it.
-function focusOn(pt,now){const tr=stream?.getVideoTracks()[0];if(!tr?.getCapabilities||now-focusAt<1500||focusPt&&Math.hypot(pt[0]-focusPt[0],pt[1]-focusPt[1])<.3)return;focusAt=now;focusPt=pt;
+let cam={},ev=0,evAt=0,boost=1;
+const track0=()=>{const tr=stream?.getVideoTracks()[0];return tr?.getCapabilities?tr:null};
+function tune(tr,a){Object.assign(cam,a);if(Object.keys(cam).length)tr.applyConstraints({advanced:[{...cam}]}).catch(()=>{})}
+function focusOn(pt,now){const tr=track0();if(!tr||now-focusAt<1500||focusPt&&Math.hypot(pt[0]-focusPt[0],pt[1]-focusPt[1])<.3)return;focusAt=now;focusPt=pt;
   try{const cap=tr.getCapabilities(),vw=video.videoWidth,vh=video.videoHeight,[x,y,w,h]=box(vw,vh),fx=pref.face==='user'?1-pt[0]/3:pt[0]/3,a={};
     if(tr.getSettings&&'pointsOfInterest'in(navigator.mediaDevices.getSupportedConstraints?.()??{}))a.pointsOfInterest=[{x:(x+fx*w)/vw,y:(y+pt[1]/4*h)/vh}];
     if(cap.focusMode?.includes('continuous'))a.focusMode='continuous';if(cap.exposureMode?.includes('continuous'))a.exposureMode='continuous';
-    if(Object.keys(a).length)tr.applyConstraints({advanced:[a]}).catch(()=>{})}catch{}}
+    tune(tr,a)}catch{}}
+// Automatic light: turn the camera's own exposure up or down until the face (or the view) is well lit.
+// What the camera cannot do is shown by brightening the preview; the photo gets the same help in develop().
+function expose(m,view,now){if(now-evAt<900||!(m>.01))return;evAt=now;const lo=view?.26:.38,hi=view?.72:.68,goal=m<lo?lo+.06:m>hi?hi-.06:m;let done=false;
+  if(goal!==m)try{const tr=track0(),c=tr?.getCapabilities().exposureCompensation;if(c&&c.max>c.min){
+    const d=sg.getImageData(0,0,288,384).data;let clip=0;for(let i=0;i<d.length;i+=64)if(d[i]>250&&d[i+1]>250&&d[i+2]>250)clip++;clip/=d.length/64;
+    let next=ev+Math.max(-.7,Math.min(.7,2.2*Math.log2(goal/m)*.6));if(next>ev&&clip>.3)next=ev; // a bright window is already white
+    const st=c.step||.1;next=Math.max(Math.max(c.min,-2),Math.min(Math.min(c.max,2),Math.round(next/st)*st));if(Math.abs(next-ev)>=st*.9){ev=next;done=true;tune(tr,{exposureCompensation:ev})}}}catch{}
+  const want=!done&&m<lo?Math.min(1.35,Math.pow((lo+.04)/m,.6)):1;boost+=(want-boost)*.5;if(Math.abs(boost-1)<.03)boost=1;look()}
+function look(){const f=STYLES.find(s=>s.id===pref.style).f.map(([n,v])=>`${n}(${v})`);if(boost!==1)f.unshift(`brightness(${boost.toFixed(2)})`);const s=f.join(' ')||'none';if(video.style.filter!==s)video.style.filter=s}
+
+/* ---------- how good is it, and what should the person do ---------- */
+let pct=0,pctAt=0,lastPct=0;
+const PART={near:'size',far:'size',left:'place',right:'place',up:'place',down:'place',rollL:'level',rollR:'level',fix:'pose',fixpress:'pose',gfix:'pose',gfixpress:'pose',fixcomp:'comp',nothing:'place',nohorizon:'place'};
+// parts: 0..1 for each side of the picture, null while nothing is seen. list: [text, true|false|null (cannot be seen)]
+function rate(parts,list,slim){const c=$('card'),now=performance.now();c.hidden=!list;if(!list)return;
+  if(!parts){pct=0;$('pctn').textContent='–';$('gain').textContent=''}
+  else{const s=score(parts);pct=pct?pct+(s.v-pct)*.35:s.v;lastPct=Math.round(pct);
+    if(now-pctAt>350){pctAt=now;$('pctn').textContent=lastPct+'%';const g=Math.round(s.lost[PART[shown.replace(/^f(?=near|far|left|right|up|down)/,'')]]??0);$('gain').textContent=g>=3?t('gain').replace('#',g):''}}
+  $('pct').classList.toggle('high',!!parts&&pct>=80);$('pctw').textContent=t('pretty');c.classList.toggle('slim',!!slim);
+  const next=list.findIndex(q=>q[1]===false),html=list.map(([x,ok],i)=>`<li class="${ok?'yes':i===next?'now':''}">${x}</li>`).join('');if(c.dataset.h!==html){c.dataset.h=html;$('steplist').innerHTML=html}}
+const stepsOf=(id,a=[])=>t('st_'+id).split('|').map((x,i)=>[x,a[i]??null]);
+// The three steps of a pose, ticked where the camera can see them.
+function poseSteps(b){const l=stepsOf(pose.id);if(!b)return l;const miss=check(b,pose),legs=/^q_/.test(miss),h=head(b);
+  if(['sit','stand','walk'].includes(pose.id)||legs)l[0][1]=!legs&&miss!=='m_walk';if(legs)l[0][0]=t(miss);
+  if(['half','hair','stand'].includes(pose.id)&&!legs)l[1][1]=!miss;if(h)l[2]=[t('back'),false];return l}
 function bracket(p,s,k,col){const u=over.width/3,x=p[0]*u,y=p[1]*u,q=s*.35;ctx.strokeStyle=col;ctx.lineWidth=2.5*k;ctx.lineCap='round';ctx.beginPath();for(const[i,j]of[[-1,-1],[1,-1],[1,1],[-1,1]]){ctx.moveTo(x+i*s,y+j*(s-q));ctx.lineTo(x+i*s,y+j*s);ctx.lineTo(x+i*(s-q),y+j*s)}ctx.stroke()}
 // Lines of the chosen arrangement; what was really found is drawn in yellow.
 function guide(k,u,W,H,b){const c=ctx,comp=real(compNow()),path=(pts,col,w,dash,close)=>{c.strokeStyle=col;c.lineWidth=w*k;c.lineCap=c.lineJoin='round';c.setLineDash(dash?[9*k,8*k]:[]);c.beginPath();for(const q of pts)c.lineTo(q[0]*u,q[1]*u);if(close)c.closePath();c.stroke();c.setLineDash([])};
@@ -98,7 +126,7 @@ function overlayView(s,a,what){const[W,H,k,u]=base(viewBody),ok=what==='ok';path
 function tail(what,k,u,W,H,side){
   // The arrow shows which way to turn the camera, or which way to move in a selfie.
   const front=pref.face==='user',a={left:Math.PI,right:0,up:-Math.PI/2,down:Math.PI/2,raise:-Math.PI/2,lower:Math.PI/2}[what];
-  if(tilt?.roll!=null){const bad=/^roll/.test(what),w=(bad?95:42)*k,y=H*(bad?.52:.955);ctx.save();ctx.translate(W/2,y);ctx.lineCap='round';ctx.lineWidth=(bad?5:3)*k;
+  if(tilt?.roll!=null){const bad=/^roll/.test(what),w=(bad?95:42)*k,y=H*(bad?.52:.045);ctx.save();ctx.translate(W/2,y);ctx.lineCap='round';ctx.lineWidth=(bad?5:3)*k;
     ctx.strokeStyle='#ffffff90';ctx.beginPath();ctx.moveTo(-w,0);ctx.lineTo(w,0);ctx.stroke();ctx.rotate(tilt.roll*Math.PI/180);ctx.strokeStyle=Math.abs(tilt.roll)<3?OK:GO;ctx.beginPath();ctx.moveTo(-w,0);ctx.lineTo(w,0);ctx.stroke();ctx.restore()}
   if(a!==undefined){const pt=front&&(what==='left'||what==='right')?a+Math.PI:a;arrow(ctx,Math.abs(Math.cos(pt))>.5?W/2+Math.cos(pt)*W*.36:W*side,H*.52,pt,80*k,GO)}
 }
@@ -158,7 +186,7 @@ async function start(){
   try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:pref.face},width:{ideal:2560},height:{ideal:1920}}})}
   catch(e){fail(e.name==='NotFoundError'||e.name==='OverconstrainedError'?'nocam':'denied');return}
   video.srcObject=stream;video.classList.toggle('mirror',pref.face==='user');fail('');show('cam');await video.play().catch(()=>{});
-  if(pref.mode==='view')kind='view';else if(pref.mode==='people'||pref.face==='user')kind='solo';else kind='view';count=raw0=0;tracks=[];seeAt=personAt=-1e9;resetPose();modes();tabs();thumbs();size();if(pref.mode!=='view'&&!ai&&!aiFail)await busy(t('load'),loadAI);
+  if(pref.mode==='view')kind='view';else if(pref.mode==='people'||pref.face==='user')kind='solo';else kind='view';cam={};ev=0;evAt=0;boost=1;pct=0;look();rate(null,null);count=raw0=0;tracks=[];seeAt=personAt=-1e9;resetPose();modes();tabs();thumbs();size();if(pref.mode!=='view'&&!ai&&!aiFail)await busy(t('load'),loadAI);
   if(!stream)return;running=true;last=0;requestAnimationFrame(loop)}
 function fail(k){problem=k;$('problem').hidden=!k;$('problem').textContent=k?t(k==='denied'&&!window.claude?'blocked':k):'';if(k)show('start')}
 function size(){const r=$('frame').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);over.width=Math.round(r.width*d);over.height=Math.round(r.height*d);clear()}
@@ -218,11 +246,13 @@ const countdown=now=>{hold||=now;const left=1800-(now-hold);$('count').textConte
 const noCount=()=>{hold=0;$('count').textContent=''};
 const crowd=()=>count===2?'pair':'crowd';let stand='';
 function stepGroup(bs,now){const g=group(bs);findLines(g,now,bs);lost=0;
-  if(!comp0){if(looks<5){say('look','');clear();return}comp0=comp=chooseComp();thumbs()}
+  if(!comp0){if(looks<5){say('look','');rate(null,null);clear();return}comp0=comp=chooseComp();thumbs()}
   const c=compareGroup(g,bs.length);if(smooth?.id==='group')for(const k of['dx','dy','zoom'])smooth[k]+=(c[k]-smooth[k])*.45;else smooth={...c,id:'group'};smooth.edge=c.edge;
   let what=order(smooth,wasOk?1.4:1);const framed=what==='ok',ang=angle(null,now,false),gap=Math.min(500,now-stepAt);stepAt=now;if(ang)what=ang;wasOk=framed&&!ang;
   if(now-tapAt>2500)focusOn(bs.reduce((p,q)=>q.s[1][0]-q.s[0][0]>p.s[1][0]-p.s[0][0]?q:p).eye,now);
-  const l=bs.map(light),lit=Math.min(...l)<.2?'gdark':Math.max(...l)>.95?'hot':'';
+  const l=bs.map(light),lit=Math.min(...l)<.2?'gdark':Math.max(...l)>.95?'hot':'';expose((Math.min(...l)+l.reduce((p,q)=>p+q)/l.length)/2,false,now);
+  const id=stand||(pref[crowd()]!=='auto'?pref[crowd()]:pickGroup(bs)),bad=checkGroup(id,bs),turned=bs.some(b=>b.vis.e[0]+b.vis.e[1]>0&&head(b)==='back'),sl=stepsOf(id,[!bad]);if(/^q_/.test(bad))sl[0][0]=t(bad);if(turned)sl[2]=[t('back'),false];
+  rate({place:near1.place(smooth.dx,smooth.dy),size:near1.size(smooth.zoom),level:near1.level(tilt?.roll),light:near1.light(Math.min(...l)),pose:(bad?.25:.75)+(turned?0:.25),comp:found()?1:.2},sl,wasOk&&poseGood>=2);
   if(!wasOk){noCount();aligned=0;if(framed)wasOk=true;poseGood=0;say(what,lit||(now%7000<3500?'n_'+comp:'c_'+crowd()));overlayGroup(bs,g,what);return}
   if(!aligned){aligned=now;try{navigator.vibrate?.(30)}catch{}}
   const want=pref[crowd()];if(want!=='auto')stand=want;else if(!stand||checkGroup(stand,bs))stand=pickGroup(bs);
@@ -246,14 +276,16 @@ function stepView(now){if(now-sceneAt<200)return;const gap=Math.min(500,now-scen
     if(s.horizon!=null&&p.horizon!=null&&Math.abs(s.horizon-p.horizon)<.5)s.horizon=p.horizon+(s.horizon-p.horizon)*.5;else if(s.horizon==null&&p.horizon!=null&&(p.hm||0)<3){s.horizon=p.horizon;s.hm=(p.hm||0)+1}}
   s.tm??=0;seenScene=s;if(s.thing)votes.thing=(votes.thing||0)+1;if(s.horizon!=null)votes.horizon=(votes.horizon||0)+1;
   viewBody=s.thing?spot(s.thing.x,Math.max(.6,s.thing.y-.4)):spot(1.5,1.4);findLines(viewBody,now);
-  if(!comp0){if(looks<5){say('look','');clear();return}
+  if(!comp0){if(looks<5){say('look','');rate(null,null);clear();return}
     comp0=comp=pick0?'object':(votes.frame||0)>=3?'vframe':(votes.symm||0)>=3?'vsymm':(votes.horizon||0)>=4&&!(s.thing?.w>1.2)?'horizon':(votes.lines||0)>=4?'vlines':'object';thumbs()}
   const a=aim(comp==='middle'?'center':comp==='horizon'?'horizon':'object',s,aimAt),aimed=['horizon','object','middle'].includes(comp);aimAt=a;
   const has=comp==='horizon'||comp==='object'||comp==='middle'?!!a:found();
   let what=a&&aimed?order(a,wasOk?1.2:.85):comp==='vframe'&&door&&doorSeen>1?order({dx:1.5-(door.x0+door.x1)/2,dy:0,zoom:1},1):'ok';
   const framed=what==='ok',ang=angle(null,now,false);if(ang)what=ang;wasOk=framed&&!ang;poseGood=wasOk&&has?4:0;
   if(a&&now-tapAt>2500&&s.thing)focusOn([s.thing.x,s.thing.y],now);
-  const m=mean(im),lit=m<.16?'vdark':m>.88?'vhot':'';
+  const m=mean(im),lit=m<.16?'vdark':m>.88?'vhot':'';expose(m,true,now);
+  const place=!has?.15:a&&aimed?near1.place(a.dx,a.dy):1,lv=near1.level(tilt?.roll),lt=near1.light(m,.24,.82);
+  rate({place,size:a&&aimed?near1.size(a.zoom):null,level:lv,light:lt,comp:has?1:.2},[[t('v_place'),place>=.82],...(lv==null?[]:[[t('v_level'),lv>=.9]]),[t('v_light'),lt>=.9]],wasOk&&has);
   if(has)compWait=0;else{compWait+=gap;if(pref.view==='auto'&&compWait>4000){newScene();return}} // the camera now points at something else
   if(!wasOk){noCount();aligned=0;if(framed)wasOk=true;say(what,lit||'n_'+comp);overlayView(s,a,what);return}
   if(!has){noCount();aligned=0;say(comp==='horizon'?'nohorizon':aimed?'nothing':comp==='vfore'?'press':'fixcomp',lit||'n_'+comp);overlayView(s,a,'');return}
@@ -270,16 +302,17 @@ function angle(b,now,framed){if(!tilt||now-tiltAt>1500){tilt=null;return''}
   if(!highBad)return'';highFor+=Math.min(500,now-stepAt);if(highFor>9000)highSkip=true; // the estimate can be wrong: do not insist
   return d>0?'raise':'lower'}
 function step(b,now){
-  if(!b){lost++;if(lost>4){smooth=null;hold=aligned=0;wasOk=false;$('count').textContent='';if(lost>25){autoPose=null;newScene()}lines=[];doorSeen=0;say('noone','c_'+pose.id);overlay(null,'')}return}
+  if(!b){lost++;if(lost>4){smooth=null;hold=aligned=0;wasOk=false;$('count').textContent='';if(lost>25){autoPose=null;newScene()}lines=[];doorSeen=0;say('noone','c_'+pose.id);rate(null,poseSteps(null));overlay(null,'')}return}
   lost=0;findLines(b,now);
-  if(!comp0){if(looks<5){say('look','');overlay(null,'');return}comp0=comp=chooseComp();setPose();thumbs()} // the app looks at the scene first, then chooses
+  if(!comp0){if(looks<5){say('look','');rate(null,null);overlay(null,'');return}comp0=comp=chooseComp();setPose();thumbs()} // the app looks at the scene first, then chooses
   if(pref.pose==='auto'&&!autoPose){autoPose=pick(b,placed(),flipPose);setPose()}
   // Leave the empty side where the person looks, unless the user turned the pose by hand.
   const g=gaze(b);if(!byHand&&g&&(pose.eye[0]-1.5)*g>.2){wrongSide||=now;if(now-wrongSide>1500&&now-turnedAt>5000){turnedAt=now;wrongSide=0;flipped=!flipped;setPose()}}else wrongSide=0;
   const c=compare(b,pose);if(smooth&&smooth.id===pose){for(const k of['dx','dy','zoom','pose'])smooth[k]+=(c[k]-smooth[k])*.45}else smooth={...c,id:pose};
   let what=order(smooth,wasOk?1.4:1);const framed=what==='ok',ang=angle(b,now,framed),gap=Math.min(500,now-stepAt);stepAt=now;if(ang)what=ang;wasOk=framed&&!ang;state=what;
   if(now-tapAt>2500)focusOn(b.eye,now);
-  const face=light(b),lit=face<.24?'dark':face>.93?'hot':'';
+  const face=light(b),lit=face<.24?'dark':face>.93?'hot':'';expose(face,false,now);
+  const steps=poseSteps(b);rate({place:near1.place(smooth.dx,smooth.dy),size:near1.size(smooth.zoom),level:near1.level(tilt?.roll),light:near1.light(face),pose:(check(b,pose)?.25:.75)+(head(b)?0:.25),comp:found()?1:.2},steps,wasOk&&poseGood>=2);
   if(!wasOk){hold=aligned=0;if(framed)wasOk=true;poseGood=0;anchor=null;$('count').textContent='';say(what,lit||(now%7000<3500?'n_'+comp:'c_'+pose.id));overlay(b,what);return}
   if(!aligned){aligned=now;try{navigator.vibrate?.(30)}catch{}}
   if(anchor&&Math.hypot(anchor[0]-b.eye[0],anchor[1]-b.eye[1])>.13){anchor=null;hold=0;$('count').textContent=''}
@@ -331,7 +364,7 @@ function matchPhoto(ph,frame){
   const b=scan(90,[-.03,-.02,-.01,0,.01,.02,.03].map(d=>a.f+d).filter(f=>f<=1.0001),a);if(b.s<.8)return null;
   const w=mw*b.f/k;return{x:Math.max(0,Math.min(ph.width-w,b.x*ph.width)),y:Math.max(0,Math.min(ph.height-w/.75,b.y*ph.height)),w,h:w/.75,s:b.s}}
 async function take(auto){
-  if(!video.videoWidth||shooting)return;shooting=true;running=false;$('count').textContent='';const good=auto||(wasOk&&poseGood>=2),mine=stream;
+  if(!video.videoWidth||shooting)return;shooting=true;running=false;$('count').textContent='';const good=auto||(wasOk&&poseGood>=2),mine=stream,shotPct=$('card').hidden||!pct?0:lastPct;rate(null,null);
   try{const[x,y,w,h]=box(video.videoWidth,video.videoHeight),front=pref.face==='user';
     const frame=canvas(w,h);frame.getContext('2d').drawImage(video,x,y,w,h,0,0,frame.width,frame.height);sg.drawImage(frame,0,0,288,384);
     let f=null;if(kind==='group'){const b=standing(front);if(b.length){running=true;f=b.reduce((n,q)=>n+light(q),0)/b.length;running=false}}
@@ -340,7 +373,7 @@ async function take(auto){
     say('snap','');ctx.clearRect(0,0,over.width,over.height);const ph=await sensorPhoto();if(stream!==mine)return; // closed while waiting
     let src=frame,r={x:0,y:0,w:frame.width,h:frame.height};if(ph&&ph.width*ph.height>w*h){const m=matchPhoto(ph,frame);if(m&&m.w>w){src=ph;r=m}}
     raw=canvas(r.w,r.h);const g=raw.getContext('2d');if(front){g.translate(raw.width,0);g.scale(-1,1)}g.drawImage(src,r.x,r.y,r.w,r.h,0,0,raw.width,raw.height);ph?.close();
-    gamma=f==null?viewTone(mean(sg.getImageData(0,0,288,384).data)):toneFor(f);reason=[good?'r1':'r0'];if(good&&kind==='group')reason.push('ggroup');if(good&&found()&&t('g_'+comp)!=='g_'+comp)reason.push('g_'+comp);if(gamma!==1)reason.push('r2');
+    gamma=f==null?viewTone(mean(sg.getImageData(0,0,288,384).data)):toneFor(f);reason=[good?'r1':'r0'];mark=shotPct;if(good&&kind==='group')reason.push('ggroup');if(good&&found()&&t('g_'+comp)!=='g_'+comp)reason.push('g_'+comp);reason.push('r2');
     stop();from='cam';finish()}
   finally{shooting=false}}
 let from='cam';
@@ -349,14 +382,28 @@ function matrix(n,v){const I=(a,o=0)=>[[a,0,0,o],[0,a,0,o],[0,0,a,o]];
   if(n==='brightness')return I(v);if(n==='contrast')return I(v,(1-v)*127.5);
   if(n==='saturate')return[[.213+.787*v,.715-.715*v,.072-.072*v,0],[.213-.213*v,.715+.285*v,.072-.072*v,0],[.213-.213*v,.715-.715*v,.072+.928*v,0]];
   const k=1-v;return[[.393+.607*k,.769-.769*k,.189-.189*k,0],[.349-.349*k,.686+.314*k,.168-.168*k,0],[.272-.272*k,.534-.534*k,.131+.869*k,0]]}
-function develop(src,style,gam){const c=document.createElement('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d');g.drawImage(src,0,0);
+// Light of each part of the photo, on a small smooth grid, and the darkest and brightest levels.
+function lightMap(src){const w=48,h=Math.max(8,Math.round(48*src.height/src.width)),d=shrink(src,0,0,src.width,src.height,w,h).getImageData(0,0,w,h).data;let m=new Float32Array(w*h);const bins=new Uint32Array(256);
+  for(let i=0;i<m.length;i++){const l=.2126*d[i*4]+.7152*d[i*4+1]+.0722*d[i*4+2];m[i]=l/255;bins[l|0]++}
+  const at=f=>{let n=0;for(let i=0;i<256;i++)if((n+=bins[i])>=f*m.length)return i;return 255},lo=Math.min(16,at(.01)*.7),hi=Math.max(215,at(.985)),avg=m.reduce((p,q)=>p+q)/m.length;
+  for(let k=0;k<2;k++)for(const[dx,dy]of[[1,0],[0,1]]){const o=new Float32Array(m.length);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let s=0,n=0;for(let q=-3;q<4;q++){const X=x+q*dx,Y=y+q*dy;if(X<0||Y<0||X>=w||Y>=h)continue;s+=m[Y*w+X];n++}o[y*w+x]=s/n}m=o}
+  return{w,h,m,lo,hi,avg}}
+// Automatic light for the photo: opens the shadows, holds back what is too bright, and uses the whole range. Then the chosen colours.
+function develop(src,style,gam){const c=document.createElement('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(src,0,0);
   let M=[[1,0,0,0],[0,1,0,0],[0,0,1,0]];for(const[n,v]of style.f)M=mul(matrix(n,v),M);
-  const lut=new Float32Array(256);for(let i=0;i<256;i++)lut[i]=255*Math.pow(i/255,gam);const[A,B,C]=M;
-  for(let y=0;y<c.height;y+=256){const h=Math.min(256,c.height-y),im=g.getImageData(0,y,c.width,h),d=im.data;
-    for(let i=0;i<d.length;i+=4){const r=lut[d[i]],q=lut[d[i+1]],b=lut[d[i+2]];d[i]=A[0]*r+A[1]*q+A[2]*b+A[3];d[i+1]=B[0]*r+B[1]*q+B[2]*b+B[3];d[i+2]=C[0]*r+C[1]*q+C[2]*b+C[3]}g.putImageData(im,0,y)}
+  const L=lightMap(src),open=L.avg<.2?.16:.34,N=64,lut=new Float32Array(N*256); // night scenes may stay dark
+  // Row e of the table holds one strength of the curve: exponents from .5 to 1.5.
+  for(let e=0;e<N;e++)for(let i=0;i<256;i++)lut[e*256+i]=255*Math.pow(Math.max(0,Math.min(1,(i-L.lo)/(L.hi-L.lo))),.5+e/(N-1));
+  const E=L.m.map(m=>{const e=gam*(m<.46?1-open*(1-m/.46):m>.7?1+.5*(m-.7)/.3:1);return(Math.max(.5,Math.min(1.5,e))-.5)*(N-1)});
+  const[A,B,C]=M,W=c.width,row=new Float32Array(L.w);
+  for(let y0=0;y0<c.height;y0+=256){const h=Math.min(256,c.height-y0),im=g.getImageData(0,y0,W,h),d=im.data;
+    for(let y=0,i=0;y<h;y++){const fy=Math.max(0,Math.min(L.h-1.001,(y0+y+.5)/c.height*L.h-.5)),j=fy|0,ty=fy-j;for(let x=0;x<L.w;x++)row[x]=E[j*L.w+x]*(1-ty)+E[(j+1)*L.w+x]*ty;
+      for(let x=0;x<W;x++,i+=4){const fx=Math.max(0,Math.min(L.w-1.001,(x+.5)/W*L.w-.5)),q0=fx|0,e=row[q0]+(row[q0+1]-row[q0])*(fx-q0),k=(e|0)*256,te=e-(e|0),k2=k+256<lut.length?k+256:k;
+        const v=n=>lut[k+n]+(lut[k2+n]-lut[k+n])*te,r=v(d[i]),q=v(d[i+1]),b=v(d[i+2]);
+        d[i]=A[0]*r+A[1]*q+A[2]*b+A[3];d[i+1]=B[0]*r+B[1]*q+B[2]*b+B[3];d[i+2]=C[0]*r+C[1]*q+C[2]*b+C[3]}}g.putImageData(im,0,y0)}
   return c}
 const toBlob=c=>new Promise(r=>c.toBlob(r,'image/jpeg',.93));let blob=null,before='',job=0;
-const goodText=()=>[...reason.map(t),raw?`${raw.width}×${raw.height}`:''].filter(Boolean).join(' · ');
+let mark=0;const goodText=()=>[mark?`${t('pretty')} ${mark}%`:'',...reason.map(t),raw?`${raw.width}×${raw.height}`:''].filter(Boolean).join(' · ');
 async function finish(){show('done');const me=++job;blob=null;$('save').disabled=true;$('good').textContent=goodText();$('savemsg').textContent=t('hold');
   await new Promise(r=>setTimeout(r,20));
   const style=STYLES.find(s=>s.id===pref.style),kk=1080/raw.width;
@@ -364,7 +411,7 @@ async function finish(){show('done');const me=++job;blob=null;$('save').disabled
   const b0=await toBlob(raw),b=await toBlob(develop(raw,style,gamma));if(me!==job)return;$('save').disabled=false;
   URL.revokeObjectURL(before);URL.revokeObjectURL(shotUrl);blob=b;before=URL.createObjectURL(b0);shotUrl=URL.createObjectURL(b);$('shot').src=shotUrl}
 async function fromFile(file){
-  let im;try{im=await createImageBitmap(file,{imageOrientation:'from-image'})}catch{fail('badfile');return}
+  mark=0;let im;try{im=await createImageBitmap(file,{imageOrientation:'from-image'})}catch{fail('badfile');return}
   fail('');await busy(t('work'),async()=>{
     if(!ai&&!aiFail)await loadAI();const k=Math.min(1,3000/Math.max(im.width,im.height)),W=Math.round(im.width*k),H=Math.round(im.height*k);
     const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(im,0,0,W,H);let lm=null,all=[];
@@ -377,7 +424,7 @@ async function fromFile(file){
     if(lm){const many=all.length>1,r=many?cropGroup(W,H,all)??{x:0,y:0,w:W,h:H}:crop(W,H,lm);raw=document.createElement('canvas');raw.width=Math.round(r.w);raw.height=Math.round(r.h);raw.getContext('2d').drawImage(c,r.x,r.y,r.w,r.h,0,0,raw.width,raw.height);
       sg.drawImage(raw,0,0,288,384);const m=lm.map(p=>({...p,x:(p.x*W-r.x)/r.w,y:(p.y*H-r.y)/r.h}));gamma=toneFor(light(body(m,false)));reason=[many?r.w<W-2?'r5':'r6':'r3']}
     else{raw=c;sg.drawImage(c,0,0,288,384);gamma=viewTone(mean(sg.getImageData(0,0,288,384).data));reason=['r4']}
-    if(gamma!==1&&reason[0]!=='r4')reason.push('r2')});
+    if(reason[0]!=='r4')reason.push('r2')});
   from='file';finish()}
 
 /* ---------- controls ---------- */
@@ -395,7 +442,7 @@ function thumbs(){const box=$('poses');box.replaceChildren();
   const on=cb.querySelector('[aria-pressed=true]');if(on)cb.scrollLeft=on.offsetLeft-cb.offsetLeft-12}
 function chips(){for(const id of['styles','styles2']){const box=$(id);box.replaceChildren();for(const s of STYLES){const b=document.createElement('button');b.textContent=t('s_'+s.id);b.setAttribute('aria-pressed',pref.style===s.id);
     b.onclick=()=>{pref.style=s.id;keep();chips();if(!$('done').hidden)finish()};box.append(b)}}
-  video.style.filter=STYLES.find(s=>s.id===pref.style).f.map(([n,v])=>`${n}(${v})`).join(' ')||'none'}
+  look()}
 const fig=(x,y)=>`<circle cx="${x}" cy="${y}" r="9" fill="#1a2228"/><path d="M${x-13} ${y+44}v-20q0-12 13-12t13 12v20z" fill="#f1ece6"/>`,rule='<path d="M40 0v90M80 0v90M0 30h120M0 60h120" stroke="#fff" stroke-opacity=".7"/>';
 const cup='<path d="M-15-17h30l-3 32q-12 5-24 0z" fill="#f4f6f7"/><path d="M15-9h6q7 9-9 15" fill="none" stroke="#f4f6f7" stroke-width="4"/><path d="M-15-17h30l-.6 6h-28.8z" fill="#7a5a48"/>';
 const hill='<path d="M0 74h120v16H0z" fill="#d9dfe3"/>',yellow='fill="none" stroke="#5fd698" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"';

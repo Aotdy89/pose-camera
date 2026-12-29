@@ -187,3 +187,12 @@ export function aim(comp,{horizon,thing},old){
   if(!thing)return null;const s=Math.max(thing.w/3,thing.h/4),big=s>.5,mid=comp==='center'||big&&thing.w>1.1,want=comp==='center'?.5:.3;
   const x=mid?1.5:near(thing.x,[1,2],old?.x),y=mid?2:thing.h>1.8?2:near(thing.y,[4/3,8/3],old?.y);
   return{x,y,dx:x-thing.x,dy:y-thing.y,zoom:s<want*.55?want/s:s>.88?.7:1}}
+
+// ---- How good the picture is now, 0..100, and how many points each part still costs. Parts are 0..1; leave out what is unknown.
+const WEIGHT={place:30,size:15,level:10,light:15,pose:20,comp:10};
+export function score(p){let n=0,s=0;const lost={};for(const k in WEIGHT)if(p[k]!=null)n+=WEIGHT[k];
+  for(const k in WEIGHT)if(p[k]!=null){const v=Math.max(0,Math.min(1,p[k]));s+=WEIGHT[k]*v;lost[k]=100*WEIGHT[k]*(1-v)/n}return{v:n?Math.min(98,100*s/n):0,lost}}
+export const near1={place:(dx,dy)=>1-(Math.hypot(dx,dy)-.05)/1.35,size:z=>1-(Math.abs(Math.log(z))-.04)/1,level:r=>r==null?null:1-(Math.abs(r)-2)/13,
+  light:(m,lo=.36,hi=.8)=>m<lo?1-(lo-m)/(lo-.04):m>hi?1-(m-hi)/(1.02-hi):1};
+// 'back' when the person faces away from the camera. (The small model cannot tell a lowered head from a level one.)
+export function head(b){const u=unit(b);if(b.s[0][0]-b.s[1][0]>.45*u)return'back';return''}
