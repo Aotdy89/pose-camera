@@ -134,3 +134,56 @@ export function slant(b){const sh=mid(...b.s),hip=mid(...b.h),torso=dist(sh,hip)
   if(b.hips&&Math.atan2(Math.abs(sh[0]-hip[0]),Math.abs(sh[1]-hip[1]))>.3)return[sh,hip];
   for(const[x,y]of[['h','a'],['s','w'],['h','k']])for(const i of[0,1])if(b.vis[x][i]>.5&&b.vis[y][i]>.5&&b[y][i][1]<4&&dist(b[x][i],b[y][i])>.75*torso&&ok(b[x][i],b[y][i]))return[b[x][i],b[y][i]];
   return null}
+
+// ---- Several people ----
+const unit=b=>dist(b.eye,mid(...b.s))||1e-3;
+export function group(bs){const xs=bs.flatMap(b=>[b.eye[0]-unit(b)*.6,b.eye[0]+unit(b)*.6,...b.s.map(p=>p[0])]),us=bs.map(unit),full=bs.every(b=>Math.min(...b.vis.a)>.5&&Math.max(b.a[0][1],b.a[1][1])<4.02);
+  const g={x0:Math.min(...xs),x1:Math.max(...xs),top:Math.min(...bs.map(b=>b.eye[1]-unit(b)*.85)),low:full?Math.max(...bs.flatMap(b=>b.a.map(p=>p[1])))+.08:4,u:us.reduce((a,b)=>a+b)/us.length,full,
+    eye:[0,bs.reduce((a,b)=>a+b.eye[1],0)/bs.length],s:bs.flatMap(b=>b.s),e:bs.flatMap(b=>b.e),h:bs.flatMap(b=>b.h)};
+  g.eye[0]=(g.x0+g.x1)/2;return g}
+export function compareGroup(g,n){const w=2.4/(g.x1-g.x0),z=g.full?Math.min(w,3.35/(g.low-g.top)):Math.min(w,(n<3?.56:n<5?.46:.38)/g.u);
+  // Heads stay below the top edge; a whole group stands in the middle, half figures have their eyes on the upper line.
+  const dy=g.full?2.05-(g.top+g.low)/2:Math.max(1.33-g.eye[1],.18-g.top);
+  return{dx:1.5-g.eye[0],dy,zoom:z,pose:1,edge:g.x0<.02||g.x1>2.98}}
+const heads=bs=>{const y=bs.map(b=>b.eye[1]),u=bs.reduce((a,b)=>a+unit(b),0)/bs.length;return(Math.max(...y)-Math.min(...y))/u};
+// Does the group stand the way the guide shows? '' when yes, or what to ask of them.
+export function checkGroup(id,bs){for(let i=1;i<bs.length;i++){const a=bs[i-1],b=bs[i],u=(unit(a)+unit(b))/2,gap=(Math.min(...b.s.map(p=>p[0]))-Math.max(...a.s.map(p=>p[0])))/u;
+    if(b.eye[0]-a.eye[0]<.75*u&&Math.abs(b.eye[1]-a.eye[1])<.9*u)return'q_apart';if(gap>1.6&&b.eye[0]-a.eye[0]>3*u)return'q_close'}
+  if(id==='facing')return gaze(bs[0])===1&&gaze(bs.at(-1))===-1?'':'m_facing';
+  if(id==='level')return heads(bs)>.7?'':'m_level';
+  if(id==='peak')return heads(bs)>.6?'':'m_peak';
+  return''}
+export function pickGroup(bs){return bs.length===2?['facing','level'].find(k=>!checkGroup(k,bs))??'side':checkGroup('peak',bs)?'row':'peak'}
+export function headShape(bs){if(bs.length<3||heads(bs)<.5)return null;const s=[bs[0],bs.at(-1)],m=bs.slice(1,-1).sort((a,b)=>Math.abs(b.eye[1]-(s[0].eye[1]+s[1].eye[1])/2)-Math.abs(a.eye[1]-(s[0].eye[1]+s[1].eye[1])/2))[0];return[s[0].eye,m.eye,s[1].eye]}
+// Best 3:4 crop that keeps everybody, or null when they do not fit. lms: landmark lists in 0..1 of the photo.
+export function cropGroup(W,H,lms){let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,ey=0,cut=false;for(const lm of lms){const p=lm.map(q=>[q.x*W,q.y*H]),eye=mid(p[2],p[5]),u=dist(eye,mid(p[11],p[12]));ey+=eye[1]/lms.length;y0=Math.min(y0,eye[1]-u);
+    p.forEach((q,i)=>{if((lm[i].visibility??1)<.5||q[1]>H)return;x0=Math.min(x0,q[0]-u*.35);x1=Math.max(x1,q[0]+u*.35);y1=Math.max(y1,q[1]+u*.3)})}
+  x0=Math.max(0,x0);x1=Math.min(W,x1);y0=Math.max(0,y0);y1=Math.min(H,y1);const max=Math.min(W,H*.75);if(x1-x0>max)return null;
+  const w=Math.min(max,Math.max((x1-x0)*1.12,(y1-y0)*.75*1.05)),h=w/.75,x=Math.min(Math.max((x0+x1-w)/2,0),W-w);let y=ey-h/3;y=Math.min(y,y0);if(y+h<y1)y=y1-h;return{x,y:Math.min(Math.max(y,0),H-h),w,h}}
+
+// ---- Views and things ----
+// What the picture holds. img: RGBA of 144x192. horizon: height of a long level edge. thing: box of what stands out. Frame units, or null.
+export function scene(img){const W=144,H=192,I=new Float32Array((W+1)*(H+1)*3);
+  for(let y=0;y<H;y++)for(let c=0;c<3;c++){let r=0;for(let x=0;x<W;x++){r+=img[(y*W+x)*4+c];I[((y+1)*(W+1)+x+1)*3+c]=I[(y*(W+1)+x+1)*3+c]+r}}
+  const avg=(x,y,w,h,c)=>(I[((y+h)*(W+1)+x+w)*3+c]-I[(y*(W+1)+x+w)*3+c]-I[((y+h)*(W+1)+x)*3+c]+I[(y*(W+1)+x)*3+c])/(w*h);
+  let horizon=null,best=0;
+  for(let y=22;y<H-22;y+=2)for(const s of[-9,-6,-3,0,3,6,9]){let n=0,sum=0;const d=[0,0,0],v=[];
+    for(let i=0;i<18;i++){const yy=Math.round(y+s*(i-8.5)/8.5);const q=[0,1,2].map(c=>avg(i*8,yy-8,8,7,c)-avg(i*8,yy+1,8,7,c));v.push(q);q.forEach((a,c)=>d[c]+=a/18)}
+    const m=Math.hypot(...d);if(m<16)continue;for(const q of v)if((q[0]*d[0]+q[1]*d[1]+q[2]*d[2])/m>.4*m)n++;
+    if(n<15)continue;const spread=Math.sqrt(v.reduce((a,q)=>a+(q[0]-d[0])**2+(q[1]-d[1])**2+(q[2]-d[2])**2,0)/18);if(spread>1.1*m)continue;sum=m*n/18;if(sum>best){best=sum;horizon=(y+.5)/48}}
+  // What stands out: cells unlike anything along the edge of the picture.
+  const N=24,M=32,cell=[],border=[];for(let y=0;y<M;y++)for(let x=0;x<N;x++){const q=[0,1,2].map(c=>avg(x*6,y*6,6,6,c)),l=.3*q[0]+.59*q[1]+.11*q[2],k=[l*.8,(q[0]-q[1])*1.1,(q[2]-(q[0]+q[1])/2)*.9];cell.push(k);if(x<1||y<1||x>N-2||y>M-2)border.push([k,x,y])}
+  const sal=cell.map((k,i)=>{const x=i%N,y=i/N|0;const d=border.map(([b,bx,by])=>Math.hypot(k[0]-b[0],k[1]-b[1],k[2]-b[2])+.35*Math.hypot(x-bx,y-by)).sort((a,b)=>a-b);let s=0;for(let j=0;j<7;j++)s+=d[j];return s/7-.12*Math.min(x,y,N-1-x,M-1-y)*3});
+  const top=[...sal].sort((a,b)=>b-a)[6],lim=Math.max(20,top*.42),seen=new Uint8Array(N*M);let thing=null,score=0;
+  if(top>24)for(let i=0;i<N*M;i++){if(seen[i]||sal[i]<lim)continue;const st=[i];seen[i]=1;let n=0,s=0,sx=0,sy=0,a=N,b=0,c=M,d=0;
+    while(st.length){const j=st.pop(),x=j%N,y=j/N|0;n++;s+=sal[j];sx+=x;sy+=y;a=Math.min(a,x);b=Math.max(b,x);c=Math.min(c,y);d=Math.max(d,y);
+      for(const[ux,uy]of[[1,0],[-1,0],[0,1],[0,-1]]){const X=x+ux,Y=y+uy,k=Y*N+X;if(X<0||Y<0||X>=N||Y>=M||seen[k]||sal[k]<lim)continue;seen[k]=1;st.push(k)}}
+    const w=b-a+1,h=d-c+1;if(n<8||n>N*M*.45||n/(w*h)<.3||w>N-2)continue;const e=s*(1-.5*Math.hypot(sx/n/N-.5,sy/n/M-.5));if(e>score){score=e;thing={x:(sx/n+.5)/8,y:(sy/n+.5)/8,w:w/8,h:h/8}}}
+  return{horizon,thing}}
+const near=(v,list,old)=>list.reduce((a,b)=>Math.abs(b-v)-(b===old?.25:0)<Math.abs(a-v)-(a===old?.25:0)?b:a);
+// Where the view should move to. old: the target of the last look, kept when it is about as good.
+export function aim(comp,{horizon,thing},old){
+  if(comp==='horizon'){if(horizon==null)return null;const y=near(horizon,[4/3,8/3],old?.y),small=thing&&thing.w<1.2,x=small?near(thing.x,[1,2],old?.x):null;return{x,y,dx:small?x-thing.x:0,dy:y-horizon,zoom:1}}
+  if(!thing)return null;const s=Math.max(thing.w/3,thing.h/4),big=s>.5,mid=comp==='center'||big&&thing.w>1.1,want=comp==='center'?.5:.3;
+  const x=mid?1.5:near(thing.x,[1,2],old?.x),y=mid?2:thing.h>1.8?2:near(thing.y,[4/3,8/3],old?.y);
+  return{x,y,dx:x-thing.x,dy:y-thing.y,zoom:s<want*.55?want/s:s>.88?.7:1}}
